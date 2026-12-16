@@ -178,8 +178,8 @@ pub struct Task {
     pub pos: u32,
     /// Twos: the earlier day an unfinished to-do rolled over from.
     pub from: Option<NaiveDate>,
-    /// Moodle: a deadline muted by the user (optional work): no reminder,
-    /// not counted as due, shown dimmed.
+    /// Moodle: a deadline muted by the user (optional work): treated as
+    /// ticked off (in the Muted list, not in the calendar, no reminder).
     pub muted: bool,
 }
 
@@ -465,7 +465,7 @@ impl Todo {
 
 // ---- backends ------------------------------------------------------------------
 
-pub const READ_ONLY: &str = "Moodle is read-only here: x ticks a deadline off, m mutes its reminder, Enter opens it in the browser";
+pub const READ_ONLY: &str = "Moodle is read-only here: x ticks a deadline off, m mutes an optional one, Enter opens it in the browser";
 
 /// The service behind a task tab. A new task app is another variant here.
 #[derive(Clone)]
@@ -626,18 +626,6 @@ impl TodoState {
         self.tasks.iter().chain(self.pages.values().flat_map(|p| &p.lines)).find(|t| t.key() == key)
     }
 
-    /// Mutes or unmutes a task everywhere it's shown (sidebar and list); a
-    /// muted one loses its reminder (the next sync brings it back).
-    pub fn set_muted(&mut self, key: &str, muted: bool) {
-        let lines = self.pages.values_mut().flat_map(|p| p.lines.iter_mut());
-        for t in self.tasks.iter_mut().chain(lines).filter(|t| t.key() == key) {
-            t.muted = muted;
-            if muted {
-                t.reminder = None;
-            }
-        }
-    }
-
     /// Marks a task done everywhere it's shown (sidebar and list).
     pub fn set_done(&mut self, key: &str, done: bool) {
         let lines = self.pages.values_mut().flat_map(|p| p.lines.iter_mut());
@@ -685,13 +673,13 @@ impl TodoState {
     pub fn as_events(&self, cal: &str) -> Vec<cal::Event> {
         self.tasks
             .iter()
-            .filter(|t| t.check && !t.done)
+            .filter(|t| t.check && !t.done && !t.muted)
             .filter_map(|t| {
                 let d = t.due?;
                 Some(cal::Event {
                     id: t.key(),
                     cal: cal.into(),
-                    title: format!("☐ {}{}", if t.muted { "🔕 " } else { "" }, t.title),
+                    title: format!("☐ {}", t.title),
                     description: t.note.clone(),
                     location: String::new(),
                     start: local_midnight(d),
@@ -708,30 +696,6 @@ impl TodoState {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn muted_tasks_neither_remind_nor_count() {
-        use chrono::TimeZone;
-        let now = Local.with_ymd_and_hms(2026, 12, 10, 12, 0, 0).unwrap();
-        let task = Task {
-            id: "ev1".into(),
-            list: "deadlines".into(),
-            title: "Optional sheet".into(),
-            due: Some(now.date_naive()),
-            reminder: Some(now - chrono::Duration::minutes(1)),
-            check: true,
-            ..Task::default()
-        };
-        let mut st = TodoState::default();
-        st.tasks.push(task.clone());
-        st.pages.insert("deadlines".into(), Page { list: "deadlines".into(), lines: vec![task], ..Page::default() });
-        assert_eq!(st.due_count(now.date_naive()), 1);
-        st.set_muted("deadlines\nev1", true);
-        assert_eq!(st.due_count(now.date_naive()), 0);
-        assert!(st.tasks[0].reminder.is_none() && st.pages["deadlines"].lines[0].muted);
-        st.reminded_until = Some(now - chrono::Duration::minutes(5));
-        assert!(st.due_reminders(now).is_empty());
-        assert!(!st.tasks[0].overdue(now.date_naive() + chrono::Days::new(1)));
-    }
 
     use super::*;
 

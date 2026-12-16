@@ -619,10 +619,11 @@ submission status, your submitted files (Enter downloads them) and the feedback
   shown as text and can't be followed. `o` always opens the selected thing
   in the browser (e.g. to take a quiz or hand something in), and `h` goes back.
 - **Calendar:** deadlines also show there, with a reminder a day ahead.
-- **Muting optional work:** `m` on a deadline mutes it (🔕, dimmed): no reminder, not
-  red when overdue and not counted as due. `m` again unmutes it. The choice is kept on
-  this computer per activity, so it stays muted if the course moves the date
-  (`--logout-a` forgets it).
+- **Muting optional work:** `m` on a deadline mutes it, which works like ticking it
+  off: it leaves Deadlines and the calendar, gets no reminder and isn't counted as
+  due. Muted deadlines wait in a **Muted** list (🔕) in the sidebar; `m` there brings
+  one back. The choice is kept on this computer per activity, so it stays muted if
+  the course moves the date (`--logout-a` forgets it).
 - **Read-only:** `x` ticks off activities that are completed by hand. Handing in and
   the like stays in Moodle.
 

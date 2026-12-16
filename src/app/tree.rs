@@ -260,7 +260,7 @@ impl App {
         for (l, depth) in entries {
             let pos = items.len();
             let tasks: Vec<&Task> = tab.state.tasks.iter().filter(|t| t.list == l.id).collect();
-            let open = tasks.iter().filter(|t| t.check && !t.done).count();
+            let open = tasks.iter().filter(|t| t.check && !t.done && !t.muted).count();
             let shut = !tab.open.get(&l.id).copied().unwrap_or(!l.folded);
             let item = list_item(&l.id, depth, if open > 0 { format!("{} ({open})", name(l)) } else { name(l) }, !shut);
             // Top-level lists (Deadlines) come before the folders.

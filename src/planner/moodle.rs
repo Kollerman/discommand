@@ -684,7 +684,8 @@ impl Moodle {
             let course = e["course"]["fullname"].as_str().unwrap_or("");
             tasks.push(Task {
                 id,
-                list: DEADLINES.into(),
+                // Muted ones go as if ticked off: out of Deadlines, into Muted.
+                list: if is_muted { MUTED } else { DEADLINES }.into(),
                 title: plain(title),
                 note: format!("{} · {}", plain(course), plain(e["name"].as_str().unwrap_or(""))),
                 due: Some(at.date_naive()),
@@ -700,8 +701,11 @@ impl Moodle {
             });
         }
         *self.cms.lock().unwrap() = cms;
-        let page = Page { list: DEADLINES.into(), title: "Deadlines".into(), emoji: "⏰".into(), lines: tasks.clone() };
-        let mut pages = vec![page];
+        let mut pages = vec![deadlines_page(&tasks)];
+        if let Some((list, page)) = muted_list(&tasks) {
+            lists.push(list);
+            pages.push(page);
+        }
         // The bell and the messages, with their unread counts; and the grades.
         let count = |name: &str, n: usize| if n > 0 { format!("{name} ({n} new)") } else { name.to_string() };
         if let Some((p, n)) = self.notifications_page().await {
@@ -2185,6 +2189,47 @@ pub const RECENT: &str = "recent";
 
 // ---- muted deadlines ----------------------------------------------------------
 
+/// The list muted deadlines go to (shown only while there are any).
+pub const MUTED: &str = "muted";
+
+/// The Deadlines page: the deadlines that aren't muted.
+fn deadlines_page(tasks: &[Task]) -> Page {
+    let lines = tasks.iter().filter(|t| t.list == DEADLINES).cloned().collect();
+    Page { list: DEADLINES.into(), title: "Deadlines".into(), emoji: "⏰".into(), lines }
+}
+
+/// The Muted list and its page, if anything is muted.
+fn muted_list(tasks: &[Task]) -> Option<(TaskList, Page)> {
+    let lines: Vec<Task> = tasks.iter().filter(|t| t.list == MUTED).cloned().collect();
+    if lines.is_empty() {
+        return None;
+    }
+    let list = TaskList { id: MUTED.into(), name: "Muted".into(), emoji: "🔕".into(), pos: 5, folded: true, ..TaskList::default() };
+    Some((list, Page { list: MUTED.into(), title: "Muted".into(), emoji: "🔕".into(), lines }))
+}
+
+/// Moves a deadline between Deadlines and Muted right away (the next sync
+/// would do the same): muted, it's gone from Deadlines, the calendar and
+/// the reminders, as if ticked off.
+pub fn apply_mute(st: &mut TodoState, id: &str, muted: bool) {
+    let (from, to) = if muted { (DEADLINES, MUTED) } else { (MUTED, DEADLINES) };
+    for t in st.tasks.iter_mut().filter(|t| t.list == from && t.id == id) {
+        t.list = to.into();
+        t.muted = muted;
+        if muted {
+            t.reminder = None;
+        }
+    }
+    st.pages.insert(DEADLINES.into(), deadlines_page(&st.tasks));
+    st.lists.retain(|l| l.id != MUTED);
+    st.pages.remove(MUTED);
+    if let Some((list, page)) = muted_list(&st.tasks) {
+        let at = st.lists.iter().position(|l| l.pos > list.pos && !l.default).unwrap_or(st.lists.len());
+        st.lists.insert(at, list);
+        st.pages.insert(MUTED.into(), page);
+    }
+}
+
 /// What a muted deadline is remembered by: its activity (so it stays muted
 /// if the course moves the date), else its calendar event.
 fn mute_key(event: &str, cm: Option<i64>) -> String {
@@ -2405,6 +2450,23 @@ mod tests {
         assert_eq!(st.lists[0].name, "Messages (2 new)");
         conversation_read(&mut st, "conversation:2");
         assert_eq!(st.lists[0].name, "Messages");
+    }
+
+    #[test]
+    fn muting_moves_a_deadline_out_and_back() {
+        let task = |id: &str| Task { id: id.into(), list: DEADLINES.into(), title: id.into(), check: true, due: Some(Local::now().date_naive()), reminder: Some(Local::now()), ..Task::default() };
+        let mut st = TodoState::default();
+        st.lists.push(TaskList { id: DEADLINES.into(), default: true, ..TaskList::default() });
+        st.tasks = vec![task("ev1"), task("ev2")];
+        apply_mute(&mut st, "ev1", true);
+        assert_eq!(st.pages[DEADLINES].lines.len(), 1);
+        assert_eq!(st.pages[MUTED].lines[0].id, "ev1");
+        assert!(st.lists.iter().any(|l| l.id == MUTED));
+        assert_eq!(st.due_count(Local::now().date_naive()), 1);
+        assert_eq!(st.as_events("m").len(), 1);
+        apply_mute(&mut st, "ev1", false);
+        assert_eq!(st.pages[DEADLINES].lines.len(), 2);
+        assert!(!st.lists.iter().any(|l| l.id == MUTED) && !st.pages.contains_key(MUTED));
     }
 
     #[test]

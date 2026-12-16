@@ -586,20 +586,21 @@ impl App {
         true
     }
 
-    /// Mutes or unmutes the deadline under the cursor: optional work gets
-    /// no reminder and doesn't count as due.
+    /// Mutes or unmutes the deadline under the cursor: optional work is
+    /// treated as ticked off (moved to Muted, out of the calendar, no
+    /// reminder); `m` in Muted brings it back.
     fn moodle_mute(&mut self) {
         let Some(m) = self.moodle_api() else { return };
-        let Some(t) = self.selected_task().filter(|t| t.check && t.list == moodle::DEADLINES) else {
-            self.status = "m mutes a deadline: pick one in Deadlines".into();
+        let Some(t) = self.selected_task().filter(|t| t.check && (t.list == moodle::DEADLINES || t.list == moodle::MUTED)) else {
+            self.status = "m mutes a deadline (in Deadlines) or unmutes one (in Muted)".into();
             return;
         };
-        let (key, id, title) = (t.key(), t.id.clone(), t.title.clone());
+        let (id, title) = (t.id.clone(), t.title.clone());
         let muted = m.toggle_mute(&id);
-        self.moodle.state.set_muted(&key, muted);
+        moodle::apply_mute(&mut self.moodle.state, &id, muted);
         self.show_tasks_in_cal();
         self.tree_dirty = true;
-        self.status = if muted { format!("🔕 muted \"{title}\": no reminder") } else { format!("🔔 unmuted \"{title}\"") };
+        self.status = if muted { format!("🔕 muted \"{title}\" (in Muted; m there brings it back)") } else { format!("🔔 unmuted \"{title}\"") };
         // Unmuted: the next sync brings its reminder back.
         if !muted {
             self.todo_sync(Service::Moodle);

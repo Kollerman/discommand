@@ -292,7 +292,7 @@ fn draw_task(f: &mut Frame, app: &App, area: Rect) {
     } else if let Some(t) = app.selected_task() {
         let today = Local::now().date_naive();
         if t.check {
-            let state = if t.done { "done" } else if t.muted { "muted (no reminder)" } else if t.overdue(today) { "overdue" } else { "open" };
+            let state = if t.done { "done" } else if t.muted { "muted (as if ticked off)" } else if t.overdue(today) { "overdue" } else { "open" };
             lines.push(Line::from(vec![label("Status"), Span::raw(state)]));
         }
         if let Some(from) = t.from {
@@ -316,7 +316,7 @@ fn draw_task(f: &mut Frame, app: &App, area: Rect) {
         }
         lines.push(Line::from(""));
         let keys = if app.service == Service::Moodle {
-            if t.muted { "  x done · m unmute (reminder back)" } else { "  x done · m mute (optional: no reminder)" }
+            if t.muted { "  m unmute (back to Deadlines)" } else { "  x done · m mute (optional: like ticking off)" }
         } else {
             "  x done · e edit · dd delete · n new task"
         };
@@ -1146,7 +1146,7 @@ const HELP: &[(&str, &str)] = &[
     ("", "TASKS"),
     ("n  e  dd", "new / edit / delete task"),
     ("x  space", "done / not done (also on tasks in the calendar)"),
-    ("m", "Moodle: mute / unmute a deadline (no reminder, not counted)"),
+    ("m", "Moodle: mute an optional deadline (like ticking off) / unmute in Muted"),
     ("", "MAIL (GROUPWISE)"),
     ("⏎  h", "open a folder / mail (marks it read) · back"),
     ("n  r  R", "new mail / reply / reply to all (compose window)"),
