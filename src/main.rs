@@ -152,6 +152,7 @@ async fn logout_all() {
         println!("Moodle: login removed");
     }
     moodle::forget_recent();
+    moodle::forget_muted();
     if twos::load_key().is_some() {
         twos::remove_key();
         println!("Twos: API key removed (revoke it in Twos → Settings → API Keys)");

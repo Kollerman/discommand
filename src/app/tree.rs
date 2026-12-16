@@ -277,12 +277,12 @@ impl App {
                     _ => d.format("%a %d %b").to_string(),
                 });
                 let color = match t.due {
-                    _ if t.done => None,
+                    _ if t.done || t.muted => None,
                     Some(d) if d < today => Some([230, 80, 80]),
                     Some(d) if d == today => Some([230, 190, 40]),
                     _ => None,
                 };
-                let mut label = format!("{}{}", t.marker, t.title);
+                let mut label = format!("{}{}{}", t.marker, if t.muted { "🔕 " } else { "" }, t.title);
                 if let Some(d) = due {
                     label.push_str(&format!("  · {d}"));
                 }
@@ -301,7 +301,7 @@ impl App {
                         expanded: false,
                         group: false,
                         color,
-                        dim: t.done,
+                        dim: t.done || t.muted,
                     },
                 );
                 at += 1;

@@ -579,10 +579,31 @@ impl App {
                 });
             }
             KeyCode::Char('d') if !is_ctrl(&k) => self.pending = Some('d'),
+            KeyCode::Char('m') if self.service == Service::Moodle => self.moodle_mute(),
             KeyCode::Char('r') => self.refresh(),
             _ => return false,
         }
         true
+    }
+
+    /// Mutes or unmutes the deadline under the cursor: optional work gets
+    /// no reminder and doesn't count as due.
+    fn moodle_mute(&mut self) {
+        let Some(m) = self.moodle_api() else { return };
+        let Some(t) = self.selected_task().filter(|t| t.check && t.list == moodle::DEADLINES) else {
+            self.status = "m mutes a deadline: pick one in Deadlines".into();
+            return;
+        };
+        let (key, id, title) = (t.key(), t.id.clone(), t.title.clone());
+        let muted = m.toggle_mute(&id);
+        self.moodle.state.set_muted(&key, muted);
+        self.show_tasks_in_cal();
+        self.tree_dirty = true;
+        self.status = if muted { format!("🔕 muted \"{title}\": no reminder") } else { format!("🔔 unmuted \"{title}\"") };
+        // Unmuted: the next sync brings its reminder back.
+        if !muted {
+            self.todo_sync(Service::Moodle);
+        }
     }
 
     fn moodle_api(&self) -> Option<Arc<Moodle>> {

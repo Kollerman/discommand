@@ -32,7 +32,7 @@ use crate::system::secret;
 use crate::planner::todo::{Page, Task, TaskList, TodoState};
 
 const SECRET_NAME: &str = "moodle";
-const DEADLINES: &str = "deadlines";
+pub const DEADLINES: &str = "deadlines";
 /// Deadlines this long past still show (as overdue).
 const OVERDUE_DAYS: i64 = 14;
 
@@ -670,13 +670,16 @@ impl Moodle {
 
         let mut tasks: Vec<Task> = Vec::new();
         let mut cms = HashMap::new();
+        let muted = load_muted();
         for (i, e) in events["events"].as_array().into_iter().flatten().enumerate() {
             let Some(at) = e["timesort"].as_i64().and_then(|t| Local.timestamp_opt(t, 0).single()) else { continue };
             let id = format!("ev{}", e["id"].as_i64().unwrap_or(0));
             let url = e["url"].as_str().unwrap_or("").to_string();
-            if let Some(cm) = cm_id(&url) {
+            let cm = cm_id(&url);
+            if let Some(cm) = cm {
                 cms.insert(id.clone(), cm);
             }
+            let is_muted = muted.contains(&mute_key(&id, cm));
             let title = e["activityname"].as_str().filter(|s| !s.is_empty()).or(e["name"].as_str()).unwrap_or("Deadline");
             let course = e["course"]["fullname"].as_str().unwrap_or("");
             tasks.push(Task {
@@ -686,7 +689,8 @@ impl Moodle {
                 note: format!("{} · {}", plain(course), plain(e["name"].as_str().unwrap_or(""))),
                 due: Some(at.date_naive()),
                 // A day ahead, so there's time left when the reminder shows.
-                reminder: Some(at - chrono::Duration::days(1)).filter(|r| *r > Local::now()),
+                reminder: Some(at - chrono::Duration::days(1)).filter(|r| *r > Local::now() && !is_muted),
+                muted: is_muted,
                 check: true,
                 marker: module_icon(e["modulename"].as_str().unwrap_or("")).into(),
                 sublist: activity_target(e["modulename"].as_str().unwrap_or(""), &url),
@@ -1326,6 +1330,20 @@ impl Moodle {
     }
 
     /// Ticks an activity off (only for activities completed by hand).
+    /// Mutes or unmutes a deadline (kept on this computer); whether it's
+    /// muted now.
+    pub fn toggle_mute(&self, id: &str) -> bool {
+        let cm = self.cms.lock().unwrap().get(id).copied();
+        let key = mute_key(id, cm);
+        let mut all = load_muted();
+        let muted = !all.remove(&key);
+        if muted {
+            all.insert(key);
+        }
+        save_muted(&all);
+        muted
+    }
+
     pub async fn set_done(&self, id: &str, done: bool) -> Result<(), String> {
         let cm = self.cms.lock().unwrap().get(id).copied().ok_or("this deadline has no activity to tick off")?;
         let args = json!({ "cmid": cm, "completed": done });
@@ -2164,6 +2182,35 @@ pub const NOTIFICATIONS: &str = "notifications";
 pub const MESSAGES: &str = "messages";
 pub const GRADES: &str = "grades";
 pub const RECENT: &str = "recent";
+
+// ---- muted deadlines ----------------------------------------------------------
+
+/// What a muted deadline is remembered by: its activity (so it stays muted
+/// if the course moves the date), else its calendar event.
+fn mute_key(event: &str, cm: Option<i64>) -> String {
+    cm.map(|cm| format!("cm{cm}")).unwrap_or_else(|| event.to_string())
+}
+
+fn muted_path() -> Option<std::path::PathBuf> {
+    secret::data_dir().map(|d| d.join("moodle_muted.json"))
+}
+
+fn load_muted() -> std::collections::BTreeSet<String> {
+    muted_path().and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+fn save_muted(all: &std::collections::BTreeSet<String>) {
+    if let (Some(path), Ok(json)) = (muted_path(), serde_json::to_vec(all)) {
+        let _ = std::fs::write(path, json);
+    }
+}
+
+/// Forgets the muted deadlines (`--logout-a`).
+pub fn forget_muted() {
+    if let Some(p) = muted_path() {
+        let _ = std::fs::remove_file(p);
+    }
+}
 
 // ---- recently viewed ---------------------------------------------------------
 

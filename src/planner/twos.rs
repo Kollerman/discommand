@@ -119,6 +119,7 @@ fn to_task(t: Thing, list: &str, pos: u32, due: Option<NaiveDate>, reminder: Opt
         depth: t.tabs.min(6) as u8,
         pos,
         from,
+        muted: false,
     }
 }
 

@@ -260,7 +260,7 @@ fn draw_input(f: &mut Frame, app: &App, input: Rect) {
             Service::Calendar => "› press n to add an event",
             Service::Twos => "› n new · x done · e edit · dd delete · ⇥ list pane · ⏎ open sub-list",
             Service::Tasks => "› n new task · x done · e edit · dd delete",
-            Service::Moodle => "› ⏎ open here (files download) · o browser · h back · x tick off · r refresh",
+            Service::Moodle => "› ⏎ open here (files download) · o browser · h back · x tick off · m mute · r refresh",
             Service::GroupWise => "› ⏎ open · n new · r R reply · x select · a all · A all read · m move · dd delete · h back",
             _ => "› press i to type",
         };
@@ -292,7 +292,7 @@ fn draw_task(f: &mut Frame, app: &App, area: Rect) {
     } else if let Some(t) = app.selected_task() {
         let today = Local::now().date_naive();
         if t.check {
-            let state = if t.done { "done" } else if t.overdue(today) { "overdue" } else { "open" };
+            let state = if t.done { "done" } else if t.muted { "muted (no reminder)" } else if t.overdue(today) { "overdue" } else { "open" };
             lines.push(Line::from(vec![label("Status"), Span::raw(state)]));
         }
         if let Some(from) = t.from {
@@ -315,7 +315,12 @@ fn draw_task(f: &mut Frame, app: &App, area: Rect) {
             }
         }
         lines.push(Line::from(""));
-        lines.push(Line::from(Span::styled("  x done · e edit · dd delete · n new task", DIM)));
+        let keys = if app.service == Service::Moodle {
+            if t.muted { "  x done · m unmute (reminder back)" } else { "  x done · m mute (optional: no reminder)" }
+        } else {
+            "  x done · e edit · dd delete · n new task"
+        };
+        lines.push(Line::from(Span::styled(keys, DIM)));
     } else if !app.tasks_connected() && app.tasks().status.is_empty() {
         let steps: &[&str] = match app.service {
             Service::Twos => TWOS_SETUP,
@@ -1141,6 +1146,7 @@ const HELP: &[(&str, &str)] = &[
     ("", "TASKS"),
     ("n  e  dd", "new / edit / delete task"),
     ("x  space", "done / not done (also on tasks in the calendar)"),
+    ("m", "Moodle: mute / unmute a deadline (no reminder, not counted)"),
     ("", "MAIL (GROUPWISE)"),
     ("⏎  h", "open a folder / mail (marks it read) · back"),
     ("n  r  R", "new mail / reply / reply to all (compose window)"),
